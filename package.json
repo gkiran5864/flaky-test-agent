@@ -1,0 +1,25 @@
+{
+  "name": "flaky-test-agent",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "app": "node app/server.mjs",
+    "test": "playwright test --grep-invert @planted",
+    "collect": "playwright test --repeat-each=10 --retries=0",
+    "baseline": "tsx agent/baseline.ts",
+    "agent": "tsx --env-file=.env agent/graph.ts",
+    "score": "tsx --env-file=.env eval/score.ts"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.0",
+    "@types/node": "^26.6.12",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  },
+  "dependencies": {
+    "@langchain/core": "^1.5.4",
+    "@langchain/google": "^0.2.20",
+    "@langchain/langgraph": "^1.7.8",
+    "zod": "^4.6.7"
+  }
+}

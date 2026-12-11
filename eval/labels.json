@@ -1,0 +1,8 @@
+{
+  "planted.spec.ts > product list is ready": "timing",
+  "planted.spec.ts > customer buys a mug": "test-data",
+  "planted.spec.ts > customer takes the deal": "locator",
+  "planted.spec.ts > delivery estimate appears": "environment",
+  "planted.spec.ts > coupon lowers the total": "real-bug",
+  "planted.spec.ts > one sticker goes in the cart": "real-bug"
+}

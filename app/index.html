@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QA Shop</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, sans-serif; max-width: 560px; margin: 0 auto; padding: 12px; color: #1b1f2a; }
+  header { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 8px 0 12px; border-bottom: 1px solid #ddd; margin-bottom: 12px; }
+  header nav { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+  a { color: #3f37c9; }
+  section { border: 1px solid #ccc; border-radius: 10px; padding: 12px; margin-bottom: 12px; }
+  input, button { font: inherit; padding: 6px 10px; margin: 3px 0; }
+  button { cursor: pointer; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  ul { list-style: none; padding: 0; margin: 0; }
+  li { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 0; border-bottom: 1px solid #eee; }
+  li .icon { font-size: 26px; }
+  li .name { flex: 1; min-width: 110px; }
+  .stepper { display: inline-flex; align-items: center; gap: 4px; }
+  .stepper button { width: 32px; padding: 4px 0; }
+  .stepper output { min-width: 26px; text-align: center; font-weight: 700; }
+  .row { display: flex; justify-content: space-between; padding: 3px 0; }
+  .grand { font-weight: 700; font-size: 1.1em; border-top: 1px solid #ccc; margin-top: 4px; padding-top: 6px; }
+  .error { color: #b00020; min-height: 1.2em; }
+  .ok { color: #137333; }
+  fieldset { border: 1px solid #ddd; border-radius: 8px; margin: 8px 0; }
+  .field { display: block; margin: 6px 0; }
+  .field input[type=text] { width: 100%; }
+  body { background: #f4f5fb; }
+  header { background: linear-gradient(135deg, #4338ca, #7c3aed); color: #fff; border-radius: 14px; padding: 12px 14px; border: 0; }
+  header a { color: #fff; }
+  header button { background: rgba(255,255,255,.2); color: #fff; border: 1px solid rgba(255,255,255,.4); border-radius: 8px; }
+  section { background: #fff; }
+  button { border-radius: 8px; border: 1px solid #c9cde0; background: #fff; }
+  button:hover:not(:disabled) { border-color: #4f46e5; }
+  .primary { background: #4f46e5; color: #fff; border-color: #4f46e5; font-weight: 600; }
+  .primary:hover:not(:disabled) { background: #4338ca; }
+  ul.grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
+  ul.grid li { flex-direction: column; text-align: center; gap: 4px; padding: 14px 10px; background: #fff; border: 1px solid #e3e6f2; border-radius: 14px; box-shadow: 0 6px 16px -12px rgba(30,30,80,.5); transition: transform .15s, box-shadow .15s; }
+  ul.grid li:hover { transform: translateY(-2px); box-shadow: 0 10px 20px -12px rgba(30,30,80,.55); }
+  ul.grid li.inCart { border-color: #4f46e5; background: #f5f4ff; }
+  ul.grid .icon { font-size: 44px; line-height: 1.1; }
+  ul.grid .name { flex: none; min-width: 0; }
+  ul.grid .price { color: #4f46e5; font-weight: 700; }
+  ul.grid .slot { min-height: 40px; display: flex; align-items: center; justify-content: center; width: 100%; }
+  ul.grid .slot > button.primary { width: 100%; }
+  ul.grid .stepper button { width: 36px; height: 34px; }
+  .stock { color: #b45309; font-size: .85em; }
+  #cartbar { position: sticky; bottom: 8px; display: flex; align-items: center; justify-content: space-between; gap: 10px; background: #1f2937; color: #fff; border-radius: 14px; padding: 10px 12px; margin-top: 12px; }
+  #cartbar button { background: #fff; color: #1f2937; font-weight: 700; }
+  @media (min-width: 480px) { ul.grid { grid-template-columns: repeat(3, 1fr); } }
+</style>
+</head>
+<body>
+<header id="bar" hidden>
+  <strong>QA Shop</strong>
+  <nav aria-label="Main">
+    <a href="#/shop">Shop</a>
+    <a href="#/cart">Cart (<span data-testid="count">0</span> items, $<span data-testid="total">0</span>)</a>
+    <button id="signout">Sign out</button>
+  </nav>
+</header>
+<main id="view"></main>
+
+<script>
+// Demo app. Some behaviour is random ON PURPOSE so tests can be flaky.
+// Pages: #/login  #/shop  #/cart  #/checkout  #/done
+const $ = (s) => document.querySelector(s);
+const view = $('#view');
+const fmt = (n) => String(Number(n.toFixed(2)));
+
+// Keeps the cart when you refresh. Falls back to memory if storage is blocked.
+const store = (() => {
+  const mem = {};
+  try {
+    sessionStorage.setItem('t', '1'); sessionStorage.removeItem('t');
+    return { get: (k) => sessionStorage.getItem(k), set: (k, v) => sessionStorage.setItem(k, v) };
+  } catch (e) {
+    return { get: (k) => mem[k] ?? null, set: (k, v) => { mem[k] = v; } };
+  }
+})();
+let S = JSON.parse(store.get('qa') || 'null') || { user: null, cart: {}, coupon: '', ship: 'standard', order: null };
+const save = () => store.set('qa', JSON.stringify(S));
+
+const lines = () => Object.entries(S.cart);
+const count = () => lines().reduce((a, [, l]) => a + l.qty, 0);
+const subtotal = () => lines().reduce((a, [, l]) => a + l.qty * l.price, 0);
+// Bug on purpose: SAVE10 should take 10 percent off, but takes $10 off
+const discount = () => (S.coupon === 'SAVE10' ? Math.min(10, subtotal()) : 0);
+const total = () => subtotal() - discount();
+const shipCost = () => (S.ship === 'express' ? 15 : 5);
+
+function header() {
+  $('#bar').hidden = !S.user;
+  $('[data-testid=count]').textContent = count();
+  $('[data-testid=total]').textContent = fmt(total());
+}
+
+let token = 0;           // makes slow, old page loads stop
+
+function go(page) {
+  try { if (location.hash !== '#/' + page) { location.hash = '#/' + page; return; } } catch (e) {}
+  route();
+}
+window.addEventListener('hashchange', route);
+
+function route() {
+  const t = ++token;
+  let page = location.hash.replace('#/', '') || (S.user ? 'shop' : 'login');
+  if (!S.user) page = 'login';
+  if (page === 'checkout' && count() === 0) page = 'cart';
+  if (page === 'done' && !S.order) page = 'shop';
+  header();
+  ({ login, shop, cart, checkout, done }[page] || shop)(t);
+}
+
+// ---------- pages ----------
+function login() {
+  view.innerHTML = `
+    <section>
+      <h1>Sign in</h1>
+      <label class="field">Username <input id="user" type="text"></label>
+      <label class="field">Password <input id="pass" type="password"></label>
+      <button id="signin">Sign in</button>
+      <p role="alert" id="error" class="error"></p>
+    </section>`;
+}
+
+let catalog = [];
+
+// One product card. It shows "Add to cart" until the item is in the cart,
+// then a stepper with the quantity (minus at 1 removes the item).
+function rowHTML(p) {
+  const q = (S.cart[p.name] || { qty: 0 }).qty;
+  const out = p.out;
+  const slot = q === 0
+    ? `<button class="primary" data-act="add" data-name="${p.name}" data-price="${p.price}" data-icon="${p.icon}"
+         aria-label="Add ${p.name} to cart" ${out ? 'disabled' : ''}>${out ? 'Out of stock' : 'Add to cart'}</button>`
+    : `<span class="stepper">
+         <button data-act="dec" data-name="${p.name}" aria-label="Decrease ${p.name}">-</button>
+         <output data-testid="qty-${p.name}">${q}</output>
+         <button data-act="inc" data-name="${p.name}" aria-label="Increase ${p.name}" ${q >= 10 ? 'disabled' : ''}>+</button>
+       </span>`;
+  return `<span class="icon">${p.icon}</span>
+    <span class="name"><b>${p.name}</b><br><span class="price">$${p.price}</span></span>
+    <span class="slot">${slot}</span>`;
+}
+
+function refreshRow(name) {
+  const p = catalog.find((x) => x.name === name);
+  const li = document.querySelector(`li[data-product="${name}"]`);
+  li.innerHTML = rowHTML(p);
+  li.classList.toggle('inCart', !!S.cart[name]);
+}
+
+function updateBar() {
+  const n = count();
+  $('#bar-text').textContent = n ? `${n} item(s) in your cart` : 'Your cart is empty';
+  $('#to-cart').disabled = n === 0;
+}
+
+async function shop(t) {
+  view.innerHTML = `
+    <h1>Products</h1>
+    <p id="welcome">Welcome, ${S.user}</p>
+    <section>
+      <p id="loading">Loading products...</p>
+      <p id="deal"></p>
+    </section>`;
+  showDeal();
+  const products = await (await fetch('/api/products')).json();
+  // Random loading delay (0 to 1.5 seconds)
+  setTimeout(() => {
+    if (t !== token) return;
+    // The mug is randomly out of stock
+    catalog = products.map((p) => ({ ...p, out: p.name === 'Mug' && Math.random() < 0.4 }));
+    const ul = document.createElement('ul');
+    ul.className = 'grid';
+    ul.setAttribute('aria-label', 'Products');
+    for (const p of catalog) {
+      const li = document.createElement('li');
+      li.dataset.product = p.name;
+      li.className = S.cart[p.name] ? 'inCart' : '';
+      li.innerHTML = rowHTML(p);
+      ul.append(li);
+    }
+    $('#loading').replaceWith(ul);
+    const bar = document.createElement('div');
+    bar.id = 'cartbar';
+    bar.innerHTML = '<span id="bar-text"></span><button id="to-cart">Review cart</button>';
+    ul.after(bar);
+    updateBar();
+  }, Math.random() * 1500);
+}
+
+// The deal button gets one of two ids, like an A/B release
+function showDeal() {
+  const button = document.createElement('button');
+  button.id = Math.random() < 0.5 ? 'deal-btn' : 'deal-button-v2';
+  button.textContent = 'Grab deal';
+  button.onclick = () => { button.textContent = 'Deal saved'; };
+  $('#deal').append(button);
+}
+
+function cart() {
+  if (count() === 0) {
+    view.innerHTML = `<h1>Your cart</h1><p data-testid="empty">Your cart is empty.</p>
+      <button data-act="shop">Continue shopping</button>`;
+    return;
+  }
+  view.innerHTML = `
+    <h1>Your cart</h1>
+    <section>
+      <ul aria-label="Cart items">${lines().map(([name, l]) => `
+        <li data-line="${name}">
+          <span class="icon">${l.icon}</span>
+          <span class="name"><b>${name}</b><br>$${l.price} each</span>
+          <span class="stepper">
+            <button data-act="cdec" data-name="${name}" aria-label="Decrease ${name}" ${l.qty <= 1 ? 'disabled' : ''}>-</button>
+            <output data-testid="cart-qty-${name}">${l.qty}</output>
+            <button data-act="cinc" data-name="${name}" aria-label="Increase ${name}" ${l.qty >= 10 ? 'disabled' : ''}>+</button>
+          </span>
+          <span>$<span data-testid="line-${name}">${fmt(l.qty * l.price)}</span></span>
+          <button data-act="remove" data-name="${name}" aria-label="Remove ${name}">Remove</button>
+        </li>`).join('')}
+      </ul>
+    </section>
+    <section>
+      <label class="field">Coupon <input id="coupon" type="text" value="${S.coupon}"></label>
+      <button id="apply">Apply</button>
+      <span data-testid="coupon-msg" role="status"></span>
+      <div class="row"><span>Subtotal</span><span>$<span data-testid="subtotal">${fmt(subtotal())}</span></span></div>
+      <div class="row"><span>Discount</span><span>-$<span data-testid="discount">${fmt(discount())}</span></span></div>
+      <div class="row grand"><span>Total</span><span>$<span data-testid="grand-total">${fmt(total())}</span></span></div>
+    </section>
+    <button data-act="shop">Continue shopping</button>
+    <button data-act="checkout">Checkout</button>`;
+}
+
+function checkout() {
+  view.innerHTML = `
+    <h1>Checkout</h1>
+    <section>
+      <h2>Order summary</h2>
+      <ul aria-label="Order summary">${lines().map(([name, l]) =>
+        `<li>${l.icon} ${name} x ${l.qty} <span style="margin-left:auto">$${fmt(l.qty * l.price)}</span></li>`).join('')}</ul>
+    </section>
+    <section>
+      <h2>Your details</h2>
+      <label class="field">Full name <input id="fullname" type="text"></label>
+      <label class="field">Address <input id="address" type="text"></label>
+      <fieldset>
+        <legend>Delivery</legend>
+        <label><input type="radio" name="ship" value="standard" ${S.ship === 'standard' ? 'checked' : ''}> Standard ($5)</label><br>
+        <label><input type="radio" name="ship" value="express" ${S.ship === 'express' ? 'checked' : ''}> Express ($15)</label>
+      </fieldset>
+      <button id="check">Check delivery</button>
+      <p data-testid="shipping" role="status"></p>
+    </section>
+    <section>
+      <div class="row"><span>Items</span><span>$<span data-testid="items-total">${fmt(total())}</span></span></div>
+      <div class="row"><span>Delivery</span><span>$<span data-testid="ship-cost">${shipCost()}</span></span></div>
+      <div class="row grand"><span>Order total</span><span>$<span data-testid="order-total">${fmt(total() + shipCost())}</span></span></div>
+    </section>
+    <p role="alert" class="error" id="checkout-error"></p>
+    <button data-act="cart">Back to cart</button>
+    <button id="place">Place order</button>`;
+}
+
+function done() {
+  const o = S.order;
+  view.innerHTML = `
+    <h1>Thank you, ${o.name}!</h1>
+    <p>Order number: <b data-testid="order-id">${o.id}</b></p>
+    <p>You paid $<span data-testid="paid">${fmt(o.total)}</span> for ${o.items} item(s).</p>
+    <button data-act="shop">Back to shop</button>`;
+}
+
+// ---------- actions ----------
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  const name = b.dataset.name;
+
+  if (b.id === 'signin') {
+    if ($('#user').value !== 'demo' || $('#pass').value !== 'demo123') {
+      $('#error').textContent = 'Wrong username or password';
+      return;
+    }
+    S.user = 'demo'; save(); go('shop');
+  } else if (b.id === 'signout') {
+    S = { user: null, cart: {}, coupon: '', ship: 'standard', order: null }; save(); go('login');
+  } else if (b.id === 'to-cart') {
+    go('cart');
+  } else if (b.dataset.act === 'add') {
+    // Bug on purpose: a Sticker is sometimes counted twice
+    const times = name === 'Sticker' && Math.random() < 0.4 ? 2 : 1;
+    S.cart[name] = { price: Number(b.dataset.price), icon: b.dataset.icon, qty: times };
+    save(); header(); refreshRow(name); updateBar();
+  } else if (b.dataset.act === 'inc' || b.dataset.act === 'dec') {
+    const l = S.cart[name];
+    l.qty += b.dataset.act === 'inc' ? 1 : -1;
+    if (l.qty <= 0) delete S.cart[name];      // minus at 1 removes the item
+    else l.qty = Math.min(10, l.qty);
+    save(); header(); refreshRow(name); updateBar();
+  } else if (b.dataset.act === 'cinc' || b.dataset.act === 'cdec') {
+    const l = S.cart[name];
+    l.qty = Math.min(10, Math.max(1, l.qty + (b.dataset.act === 'cinc' ? 1 : -1)));
+    save(); cart(); header();
+  } else if (b.dataset.act === 'remove') {
+    delete S.cart[name]; save(); cart(); header();
+  } else if (b.id === 'apply') {
+    const code = $('#coupon').value.trim().toUpperCase();
+    S.coupon = code === 'SAVE10' ? code : '';
+    save(); cart(); header();
+    $('[data-testid=coupon-msg]').textContent = S.coupon ? ' Coupon applied' : ' Invalid coupon';
+  } else if (b.dataset.act === 'shop') {
+    go('shop');
+  } else if (b.dataset.act === 'checkout') {
+    go('checkout');
+  } else if (b.dataset.act === 'cart') {
+    go('cart');
+  } else if (b.id === 'check') {
+    const response = await fetch('/api/shipping');
+    $('[data-testid=shipping]').textContent = response.ok
+      ? 'Arrives in 3 days'
+      : 'Service unavailable (503)';
+  } else if (b.id === 'place') {
+    const fullname = $('#fullname').value.trim();
+    const address = $('#address').value.trim();
+    if (!fullname || !address) {
+      $('#checkout-error').textContent = 'Please enter your name and address';
+      return;
+    }
+    const orderTotal = total() + shipCost();
+    const response = await fetch('/api/orders', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: fullname, total: orderTotal }),
+    });
+    if (!response.ok) { $('#checkout-error').textContent = 'Could not place the order'; return; }
+    const { orderId } = await response.json();
+    S.order = { id: orderId, name: fullname, total: orderTotal, items: count() };
+    S.cart = {}; S.coupon = ''; save();
+    go('done');
+  }
+});
+
+document.addEventListener('change', (e) => {
+  if (e.target.name === 'ship') {
+    S.ship = e.target.value; save();
+    $('[data-testid=ship-cost]').textContent = shipCost();
+    $('[data-testid=order-total]').textContent = fmt(total() + shipCost());
+  }
+});
+
+route();
+</script>
+</body>
+</html>
